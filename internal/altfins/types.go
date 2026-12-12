@@ -31,20 +31,24 @@ type Page[T any] struct {
 }
 
 type AssetInfo struct {
+	Symbol       string            `json:"symbol,omitempty"`
+	AssetType    string            `json:"assetType,omitempty"`
 	Platforms    map[string]string `json:"platforms,omitzero"`
 	Name         string            `json:"name"`
 	FriendlyName string            `json:"friendlyName"`
 }
 
 type ValueType struct {
+	Name         string `json:"name,omitempty"`
 	ID           string `json:"id"`
 	FriendlyName string `json:"friendlyName"`
 }
 
 type AnalyticsType struct {
+	Name         string `json:"name,omitempty"`
 	ID           string `json:"id"`
 	FriendlyName string `json:"friendlyName"`
-	IsNumerical  bool   `json:"isNumerical"`
+	IsNumerical  *bool  `json:"isNumerical,omitempty"`
 }
 
 type SignalLabel struct {
@@ -77,23 +81,36 @@ func (p *PermitsInfo) UnmarshalJSON(data []byte) error {
 }
 
 type ScreenerSearchResult struct {
+	AssetType      string         `json:"assetType,omitempty"`
 	Symbol         string         `json:"symbol"`
 	Name           string         `json:"name"`
 	LastPrice      string         `json:"lastPrice"`
 	AdditionalData map[string]any `json:"additionalData"`
 }
 
+type SignalEvent struct {
+	Kind        string        `json:"kind"`
+	SignalPrice string        `json:"signalPrice,omitempty"`
+	Levels      []SignalLevel `json:"levels,omitempty"`
+}
+type SignalLevel struct {
+	Side  string `json:"side"`
+	Price string `json:"price"`
+}
+
 type SignalFeedItem struct {
-	Timestamp   time.Time `json:"timestamp"`
-	Direction   string    `json:"direction,omitempty"`
-	SignalKey   string    `json:"signalKey,omitempty"`
-	SignalName  string    `json:"signalName,omitempty"`
-	Symbol      string    `json:"symbol,omitempty"`
-	LastPrice   string    `json:"lastPrice,omitempty"`
-	MarketCap   string    `json:"marketCap,omitempty"`
-	PriceChange string    `json:"priceChange,omitempty"`
-	Bullish     *bool     `json:"bullish,omitempty"`
-	SymbolName  string    `json:"symbolName,omitempty"`
+	EventDetails *SignalEvent `json:"eventDetails,omitempty"`
+	AssetType    string       `json:"assetType,omitempty"`
+	Timestamp    time.Time    `json:"timestamp"`
+	Direction    string       `json:"direction,omitempty"`
+	SignalKey    string       `json:"signalKey,omitempty"`
+	SignalName   string       `json:"signalName,omitempty"`
+	Symbol       string       `json:"symbol,omitempty"`
+	LastPrice    string       `json:"lastPrice,omitempty"`
+	MarketCap    string       `json:"marketCap,omitempty"`
+	PriceChange  string       `json:"priceChange,omitempty"`
+	Bullish      *bool        `json:"bullish,omitempty"`
+	SymbolName   string       `json:"symbolName,omitempty"`
 }
 
 func (i SignalFeedItem) DirectionLabel() string {
@@ -130,13 +147,15 @@ type NewsSummary struct {
 }
 
 type OHLCVData struct {
-	Symbol string    `json:"symbol"`
-	Time   time.Time `json:"time"`
-	Open   string    `json:"open"`
-	High   string    `json:"high"`
-	Low    string    `json:"low"`
-	Close  string    `json:"close"`
-	Volume string    `json:"volume"`
+	AssetType string    `json:"assetType,omitempty"`
+	Name      string    `json:"name,omitempty"`
+	Symbol    string    `json:"symbol"`
+	Time      time.Time `json:"time"`
+	Open      string    `json:"open"`
+	High      string    `json:"high"`
+	Low       string    `json:"low"`
+	Close     string    `json:"close"`
+	Volume    string    `json:"volume"`
 }
 
 type SupportResistanceLevel struct {
@@ -149,7 +168,18 @@ type SupportResistance struct {
 	Supports    []SupportResistanceLevel `json:"supports"`
 	Resistances []SupportResistanceLevel `json:"resistances"`
 }
+type AnalyticsEntry struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Value    string `json:"value,omitempty"`
+	RawValue string `json:"rawValue,omitempty"`
+	*SupportResistance
+}
+
 type AnalyticsHistoryData struct {
+	Analytics         []AnalyticsEntry   `json:"analytics,omitempty"`
+	AssetType         string             `json:"assetType,omitempty"`
+	Name              string             `json:"name,omitempty"`
 	SupportResistance *SupportResistance `json:"supportResistance,omitempty"`
 	Symbol            string             `json:"symbol"`
 	Time              time.Time          `json:"time"`

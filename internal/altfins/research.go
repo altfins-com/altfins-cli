@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -26,11 +27,24 @@ func (c *Client) Patterns(ctx context.Context, p Paging, body map[string]any) (P
 	q := url.Values{}
 	p.apply(q)
 	var out Page[map[string]any]
+	if err := c.resolveSymbols(ctx, body); err != nil {
+		return out, err
+	}
 	return out, c.do(ctx, http.MethodPost, PatternsPath, q, body, &out)
 }
 func (c *Client) Setups(ctx context.Context, p Paging, q url.Values) (Page[map[string]any], error) {
 	p.apply(q)
 	var out Page[map[string]any]
+	if v := q.Get("symbols"); v != "" {
+		ids, err := StringList(strings.Split(v, ","))
+		if err != nil {
+			return out, err
+		}
+		if err := c.resolvePairs(ctx, ids); err != nil {
+			return out, err
+		}
+		q.Set("symbols", strings.Join(ids, ","))
+	}
 	return out, c.do(ctx, http.MethodGet, SetupsPath+"search-requests", q, nil, &out)
 }
 func (c *Client) SetupReport(ctx context.Context, id int64) (Record, error) {
@@ -60,5 +74,8 @@ func (c *Client) GenerateSetup(ctx context.Context, symbol, interval string) (Re
 	}
 	q := url.Values{"symbol": {symbol}, "timeInterval": {interval}}
 	var out Record
+	if err := c.resolvePairs(ctx, q["symbol"]); err != nil {
+		return out, err
+	}
 	return out, c.doRequest(ctx, http.MethodGet, SetupsPath+"generate", q, nil, &out, &client, 1)
 }

@@ -22,6 +22,7 @@ type ClientConfig struct {
 }
 
 type Client struct {
+	assetTypes []string
 	baseURL    string
 	apiKey     string
 	authSource string
@@ -114,11 +115,6 @@ func (p Paging) apply(values url.Values) {
 	}
 }
 
-func (c *Client) Symbols(ctx context.Context) ([]AssetInfo, error) {
-	var out []AssetInfo
-	return out, c.do(ctx, http.MethodGet, "/api/v2/public/symbols", nil, nil, &out)
-}
-
 func (c *Client) Intervals(ctx context.Context) ([]string, error) {
 	var out []string
 	return out, c.do(ctx, http.MethodGet, "/api/v2/public/intervals", nil, nil, &out)
@@ -157,7 +153,16 @@ func (c *Client) AllAvailablePermits(ctx context.Context) (PermitsInfo, error) {
 
 func (c *Client) MarketsFields(ctx context.Context) ([]ValueType, error) {
 	var out []ValueType
-	return out, c.do(ctx, http.MethodGet, "/api/v2/public/screener-data/value-types", nil, nil, &out)
+	err := c.do(ctx, http.MethodGet, "/api/v2/public/screener-data/value-types", nil, nil, &out)
+	for i := range out {
+		if out[i].Name == "" {
+			out[i].Name = out[i].FriendlyName
+		}
+		if out[i].FriendlyName == "" {
+			out[i].FriendlyName = out[i].Name
+		}
+	}
+	return out, err
 }
 
 func (c *Client) SignalKeys(ctx context.Context) ([]SignalLabel, error) {
@@ -167,7 +172,16 @@ func (c *Client) SignalKeys(ctx context.Context) ([]SignalLabel, error) {
 
 func (c *Client) AnalyticsTypes(ctx context.Context) ([]AnalyticsType, error) {
 	var out []AnalyticsType
-	return out, c.do(ctx, http.MethodGet, "/api/v2/public/analytics/types", nil, nil, &out)
+	err := c.do(ctx, http.MethodGet, "/api/v2/public/analytics/types", nil, nil, &out)
+	for i := range out {
+		if out[i].Name == "" {
+			out[i].Name = out[i].FriendlyName
+		}
+		if out[i].FriendlyName == "" {
+			out[i].FriendlyName = out[i].Name
+		}
+	}
+	return out, err
 }
 
 func (c *Client) MarketsSearch(ctx context.Context, paging Paging, body map[string]any) (Page[ScreenerSearchResult], error) {
@@ -189,28 +203,61 @@ func (c *Client) MarketsSearch(ctx context.Context, paging Paging, body map[stri
 			return out, fmt.Errorf("symbols must be an array of identifiers")
 		}
 	}
+	if err := c.resolveSymbols(ctx, body); err != nil {
+		return out, err
+	}
 	q := url.Values{}
 	paging.apply(q)
 	return out, c.do(ctx, http.MethodPost, "/api/v2/public/screener-data/search-requests", q, body, &out)
 }
 
-func (c *Client) OHLCVSnapshot(ctx context.Context, body any) ([]OHLCVData, error) {
-	var out []OHLCVData
-	return out, c.do(ctx, http.MethodPost, "/api/v2/public/ohlcv/snapshot-requests", nil, body, &out)
-}
-
-func (c *Client) OHLCVHistory(ctx context.Context, paging Paging, body any) (Page[OHLCVData], error) {
+func (c *Client) OHLCVHistory(ctx context.Context, paging Paging, body map[string]any) (Page[OHLCVData], error) {
 	var out Page[OHLCVData]
+	if paging.Size > 1000 {
+		return out, fmt.Errorf("history page size must be at most 1000")
+	}
+	if err := c.resolveSymbols(ctx, body); err != nil {
+		return out, err
+	}
 	q := url.Values{}
 	paging.apply(q)
 	return out, c.do(ctx, http.MethodPost, "/api/v2/public/ohlcv/history-requests", q, body, &out)
 }
 
-func (c *Client) AnalyticsHistory(ctx context.Context, paging Paging, body any) (Page[AnalyticsHistoryData], error) {
+func (c *Client) AnalyticsHistory(ctx context.Context, paging Paging, body map[string]any) (Page[AnalyticsHistoryData], error) {
 	var out Page[AnalyticsHistoryData]
+	if paging.Size > 1000 {
+		return out, fmt.Errorf("history page size must be at most 1000")
+	}
+	ids, err := StringList(body["analyticsType"])
+	if err != nil || len(ids) > 20 {
+		return out, fmt.Errorf("analyticsType requires 1 to 20 indicator IDs")
+	}
+	if len(ids) == 1 {
+		body["analyticsType"] = ids[0]
+	} else {
+		body["analyticsType"] = ids
+	}
+	if err := c.resolveSymbols(ctx, body); err != nil {
+		return out, err
+	}
 	q := url.Values{}
 	paging.apply(q)
-	return out, c.do(ctx, http.MethodPost, "/api/v2/public/analytics/search-requests", q, body, &out)
+	err = c.do(ctx, http.MethodPost, "/api/v2/public/analytics/search-requests", q, body, &out)
+	// Keep single-indicator scripts working alongside the full analytics array.
+	for i := range out.Content {
+		row := &out.Content[i]
+		if len(row.Analytics) == 1 {
+			a := row.Analytics[0]
+			row.SupportResistance = a.SupportResistance
+			if a.RawValue != "" {
+				row.Value = a.RawValue
+			} else {
+				row.NonNumericalValue = a.Value
+			}
+		}
+	}
+	return out, err
 }
 
 func (c *Client) TechnicalAnalysis(ctx context.Context, paging Paging, symbol string) (Page[TechnicalAnalysisSummary], error) {
@@ -223,8 +270,11 @@ func (c *Client) TechnicalAnalysis(ctx context.Context, paging Paging, symbol st
 	return out, c.do(ctx, http.MethodGet, "/api/v2/public/technical-analysis/data", q, nil, &out)
 }
 
-func (c *Client) SignalsSearch(ctx context.Context, paging Paging, body any) (Page[SignalFeedItem], error) {
+func (c *Client) SignalsSearch(ctx context.Context, paging Paging, body map[string]any) (Page[SignalFeedItem], error) {
 	var out Page[SignalFeedItem]
+	if err := c.resolveSymbols(ctx, body); err != nil {
+		return out, err
+	}
 	q := url.Values{}
 	paging.apply(q)
 	err := c.do(ctx, http.MethodPost, "/api/v2/public/signals-feed/search-requests", q, body, &out)
@@ -315,6 +365,12 @@ func (c *Client) doRequest(ctx context.Context, method, path string, query url.V
 }
 
 func (c *Client) prepare(method, path string, query url.Values, body any) ([]byte, RequestPreview, error) {
+	if len(c.assetTypes) > 0 {
+		if query == nil {
+			query = url.Values{}
+		}
+		query["assetType"] = c.assetTypes
+	}
 	fullURL := c.baseURL + path
 	if len(query) > 0 {
 		fullURL += "?" + query.Encode()

@@ -2,14 +2,15 @@
 
 Use `af` to screen crypto, stocks and forex, export price and indicator history, or browse markets in the terminal.
 
-Find an instrument by name, then use its catalogue ID in a query.
+**CLI v1.3.0** adds market filters, GET snapshots, saved signal prices and up to 20 indicators per history request.
 
 ```sh
-af refs symbols --search Apple
-af markets search --symbols BTC,CS_AAPL,FX_EURUSD --display-type RSI14
+af refs symbols --asset-type stocks --search Apple
+af ohlcv snapshot --symbols BTC,AAPL,EUR/USD --interval DAILY
+af analytics history --asset-type stocks --symbol AAPL --type RSI14,SMA50 --size 10
 ```
 
-CLI v1.2.1 updates dependencies and protects API key files when replacing a saved key on macOS and Linux. [Installation](#install) · [Stock and forex examples](#stocks-forex-and-crypto) · [v1.2.1 release notes](https://github.com/altfins-com/altfins-cli/releases/tag/v1.2.1)
+[Installation](#install) · [Stock and forex examples](#stocks-forex-and-crypto) · [History and credits](#history-and-credits) · [Releases](https://github.com/altfins-com/altfins-cli/releases)
 
 <p align="center">
   <img src="docs/assets/tui-markets.svg" alt="altFINS CLI markets TUI" width="100%" />
@@ -162,25 +163,35 @@ af tui markets
 
 ## Stocks, forex and crypto
 
-Search the catalogue by name and retain the returned ID. Apple common stock (`CS_AAPL`), tokenized Apple (`AAPLX`) and the EUR/USD pair (`FX_EURUSD`) are distinct instruments.
+Use `--asset-type` to select `crypto`, `stocks` or `forex`. Values are case-insensitive, and `stock` is an alias for `stocks`. Repeat the flag or separate markets with commas. The CLI sends the selection to the API as the `assetType` query parameter.
 
 ```sh
-af refs symbols --search Apple
-af refs symbols --asset-class forex --search EUR/USD
-af markets search --asset-class stock --display-type RSI14 --sort RSI14,desc --size 10
-af analytics history --symbol FX_EURUSD --type RSI14 --interval DAILY --sort time,desc -o csv
-af markets preset --preset SR_RESISTANCE_BREAKOUT --size 10
-af patterns list --symbol BTC --filter '{"relevant":false}' --size 1
-af setups list --created-by ALTFINS --size 1
-af setups report --id 23 -o json
-af setups generate --symbol SOL --interval DAILY --dry-run
+af refs symbols --asset-type stocks --search Apple --fields symbol,name,assetType
+af refs symbols --asset-type forex --search EUR/USD
+af markets search --asset-type stocks --display-type RSI14 --sort RSI14,desc --size 10
+af markets preset --asset-type crypto,stocks --preset SR_RESISTANCE_BREAKOUT --size 10
+af ohlcv snapshot --asset-type stocks --asset-type forex --symbols NVDA,EUR/USD
+af analytics history --asset-type forex --symbol EURUSD --type RSI14 --interval DAILY -o csv
 ```
 
-A stock or forex scan resolves the full catalogue selection before the server sorts and pages it. Credits depend on the number of selected symbols. Use explicit IDs for a smaller scan. A preset has its own universe. Supply one exchange and one trading type per request. The plural flag spellings still accept a single value.
+**Keep the market with the symbol.** Stock and crypto tickers can overlap. Use `--asset-type stocks --symbol NVDA` for the stock or `--asset-type crypto` for a crypto asset with the same ticker. The API also accepts internal stock IDs such as `CS_NVDA`. In scripts, identify an instrument by both `assetType` and `symbol`. The current catalogue uses `name` for the asset's full name.
 
-Signal timestamps record detection. Last price, price change and market cap reflect retrieval time. Some plans delay signals by 24 hours. Check the last bar time across exchange sessions and the FX trading week. FX volume can be zero and does not support liquidity comparisons. A missing snapshot or curated analysis leaves that instrument without coverage for that source.
+**Forex aliases.** The CLI resolves `EUR/USD` against the forex catalogue. Use the compact form `EURUSD` only with `--asset-type forex`. Use `FX_EURUSD` to supply the ID directly and skip the lookup. If the combined symbol catalogue omits forex, `af refs symbols` fetches the missing pairs separately. A dry run previews the expected ID without looking it up.
 
-Stored setup search defaults to the latest matching UTC day. Report reads cost one API credit. Generation requires `--yes` and consumes one monthly AI prompt even for reused results. If generation is pending, use the returned ID with `af setups report --id ID`. After a timeout, use `af setups list --created-by ME --generated-via REST` to check existing requests before considering another generation.
+**Existing scripts.** The older `--asset-class stock` and `--asset-class forex` flags still work with `refs symbols` and `markets search`. The latter loads the catalogue and submits the matching IDs together for ranking. Credits depend on the number of selected symbols. Use `--asset-type` for a direct server filter. Choose only one of `--asset-type`, `--asset-class` or a JSON `assetType` filter.
+
+### Patterns and AI trade setups
+
+```sh
+af patterns list --asset-type stocks,forex --pattern-type CHART_PATTERNS --stage BREAKOUT --direction BUY --size 10
+af patterns list --asset-type crypto --symbol BTC --filter '{"relevant":false}' --size 1
+af setups list --asset-type crypto --created-by ALTFINS --size 1
+af setups generate --asset-type stocks --symbol NVDA --interval DAILY --dry-run
+```
+
+Pattern types include `CHART_PATTERNS`, `FIBONACCI_PATTERNS`, `KEY_LEVELS`, `CONSECUTIVE_CANDLES` and `BIG_MOVEMENT`. Filter by stage (`EMERGING`, `BREAKOUT`, `APPROACH` or `COMPLETED`) and direction (`BUY` or `SELL`). Coverage depends on your plan.
+
+Stored setup search defaults to the latest matching UTC day. Set `--from` or `--to` for older results. Generation requires `--yes` and consumes one monthly AI prompt even when the API reuses a setup. If generation is pending, use the returned ID with `af setups report --id ID`. Each report request costs one API credit. After a timeout, check `af setups list --created-by ME --generated-via REST` before submitting another request.
 
 ## Real CLI Snippets
 
@@ -224,30 +235,26 @@ ALTFINS_API_KEY=demo-key af markets search \
 
 ### Typical Table Workflow
 
-Use the screener like a terminal-native market scanner:
+Select columns explicitly to keep the output stable across releases.
 
 ```bash
-af markets search --symbols BTC,ETH --display-type MARKET_CAP,RSI14
-```
-
-```text
-symbol  name      lastPrice  MARKET_CAP  RSI14
-BTC     Bitcoin   70000      1000000     61.2
-ETH     Ethereum  4000       500000      57.8
+af markets search --asset-type crypto --symbols BTC,ETH --display-type MARKET_CAP,RSI14 \
+  --fields symbol,name,assetType,lastPrice,MARKET_CAP,RSI14
 ```
 
 ### Signal Hunting
 
 ```bash
-af signals list --direction BULLISH --from 2026-03-01
 af signals keys
+af signals list --asset-type stocks --direction BULLISH --size 10 -o json
+af signals list --asset-type crypto,stocks --signals SUPPORT_RESISTANCE_BREAKOUT \
+  --fields timestamp,symbol,assetType,eventKind,signalPrice,levels,lastPrice -o csv
 ```
 
-```text
-timestamp              symbol  symbolName  direction  bullish  signalKey                      signalName
-2026-03-18T09:30:00Z   BTC     Bitcoin     BULLISH    true     FRESH_MOMENTUM_MACD_SIGNAL...  Bullish MACD crossover
-2026-03-18T10:15:00Z   SOL     Solana      BULLISH    true     SUPPORT_RESISTANCE_BREAKOUT     Resistance breakout
-```
+The watcher checks daily signals every five minutes. `timestamp` records when it detected the match, which may be before the daily candle closes. Both `--from` and `--to` are exclusive. Some plans delay access by a rolling 24 hours.
+
+- `eventDetails` in JSON contains the saved observation when available. Choose `eventKind`, `signalPrice` and `levels` with `--fields`. Support and resistance levels include a side and a decimal price. Older signals may lack these details.
+- `lastPrice`, `priceChange` and `marketCap` reflect market data at retrieval time. They can change between requests for the same signal.
 
 ### Technical Analysis and News
 
@@ -309,14 +316,13 @@ r                Refresh data
 q                Quit
 ```
 
-The `f` drawer shows the active API filter that was used to start the TUI. It is not an in-place form editor. Use `/` for local search over already loaded rows, and use `--symbol`, `--filter`, or `--stdin-json` when launching the TUI to seed API-side filters.
+Press `f` to inspect the initial JSON filter and `/` to search loaded rows locally. Set API filters when launching the TUI. The markets and signals views accept `--asset-type` and show the market next to each symbol. Charts use the selected row's market so assets that share a ticker have separate charts. Signal details include the original quote and levels when available. Curated technical analysis covers selected cryptocurrencies.
 
 ### Start TUI With Filters
 
-Seed the TUI with a simple symbol filter:
-
 ```bash
-af tui markets --symbol BTC
+af tui markets --asset-type stocks --symbol NVDA
+af tui signals --asset-type forex --symbol EUR/USD
 af tui ta --symbol SOL
 ```
 
@@ -336,10 +342,10 @@ More inline filter ideas:
 ```bash
 af tui markets --filter '{"symbols":["BTC","ETH","SOL"],"timeInterval":"DAILY","displayType":["MARKET_CAP","RSI14","MACD"]}'
 af tui markets --filter '{"timeInterval":"HOURS4","macdFilter":"BUY","minimumMarketCapValue":100000000,"displayType":["MARKET_CAP","MACD","MACD_SIGNAL_LINE"]}'
-af tui markets --filter '{"supportResistanceFilter":"BROKEN_ABOVE_RESISTANCE","supportResistanceLookBackIntervals":"3","displayType":["RESISTANCE","SUPPORT","RSI14"]}'
+af tui markets --filter '{"supportResistanceFilter":"BROKEN_ABOVE_RESISTANCE","supportResistanceLookBackIntervals":3,"displayType":["RESISTANCE","SUPPORT","RSI14"]}'
 af tui markets --filter '{"coinTypeFilter":"REGULAR","coinCategoryFilter":["AI_BIG_DATA"],"displayType":["MARKET_CAP","PRICE_CHANGE_1W","RSI14"]}'
 af tui markets --filter '{"coinCategoryFilter":["REAL_WORLD_ASSETS_PROTOCOLS"],"minimumMarketCapValue":50000000,"displayType":["MARKET_CAP","PRICE_CHANGE_1M","VOLUME_RELATIVE"]}'
-af tui markets --filter '{"tradingTypeFilter":["SPOT"],"exchangeFilter":["BINANCE","COINBASE"],"displayType":["MARKET_CAP","VOLUME","VOLUME_RELATIVE"]}'
+af tui markets --filter '{"tradingTypeFilter":"SPOT","exchangeFilter":"BINANCE","displayType":["MARKET_CAP","VOLUME","VOLUME_RELATIVE"]}'
 af tui markets --filter '{"percentDownFromAthFilter":"PRICE_AT_LEAST_15_PERCENT_MORE_ATH","displayType":["ATH","PRICE_CHANGE_1M","RSI14"]}'
 af tui markets --filter '{"weekAnalytics52Filter":"HIGH_52W_IN_THE_LAST_2DAYS","displayType":["HIGH_52W","PRICE_CHANGE_1W","MOM"]}'
 af tui markets --filter '{"rsiDivergenceFilter":"BULLISH","newHighInLastPeriodFilter":"PERIODS_10","displayType":["RSI14","RSI_DIVERGENCE","PRICE_CHANGE_1W"]}'
@@ -413,19 +419,45 @@ af markets search --symbols BTC,ETH,SOL --display-type MARKET_CAP,RSI14,MACD
 
 ### Pull historical analytics
 
+Request 1 to 20 indicator IDs per symbol. Separate IDs with commas or repeat `--type`.
+
 ```bash
-af analytics types
-af analytics history --symbol BTC --type RSI14 --interval DAILY --from 2026-03-01 --to 2026-03-18
+af analytics types --fields id,name
+af analytics history --asset-type stocks --symbol NVDA --type RSI14,SMA50 --type SUPPORT_RESISTANCE --size 10 -o json
+af analytics history --symbol BTC --type RSI14,SMA50 --interval DAILY --size 30 \
+  --fields time,symbol,assetType,RSI14,SMA50 -o csv
 ```
+
+JSON keeps the ordered `analytics` array for each candle. An entry can include a formatted `value`, a numeric string in `rawValue`, or support and resistance levels. A missing reading has only `id` and `name`. A raw percentage is a fraction, so `0.05` represents 5%.
+
+Tables, CSV and `--fields` use indicator IDs as column names. They show the raw number when available, otherwise the signal label or levels. Single-indicator queries also support the legacy `value`, `nonNumericalValue` and `supportResistance` fields where applicable.
 
 ### Retrieve OHLCV data
 
 ```bash
-af ohlcv snapshot --symbols BTC,ETH --interval DAILY
-af ohlcv history --symbol BTC --interval DAILY --from 2026-03-01 --to 2026-03-18
+af ohlcv snapshot --symbols BTC,NVDA,EUR/USD --interval DAILY
+af ohlcv snapshot --filter '{"assetType":["STOCKS","FOREX"],"symbols":["NVDA","FX_EURUSD"]}' --dry-run -o json
+af ohlcv history --asset-type forex --symbol EUR/USD --interval DAILY --size 30 --sort time,asc
 ```
 
+Snapshots use `GET /api/v2/public/ohlcv/snapshot-requests`. The CLI puts `symbols`, `timeInterval` and `assetType` in the query string, including values from a JSON filter. Omit `--symbols` to request all available instruments in the selected markets. Outside trading hours, the latest candle can be the last completed one. Check its time before comparing prices. Forex volume can be zero.
+
+### History and credits
+
+OHLCV and analytics history return completed candles by UTC open time. The `--from` and `--to` bounds are inclusive, subject to your plan's history limit. Both default to the newest candles first and cap `--size` at 1,000. Analytics supports sorting by `time` or `timestamp`. OHLCV also accepts `open`, `high`, `low`, `close` and `volume`.
+
+| Request | API credits |
+| --- | --- |
+| `ohlcv history` | One per 100 requested candles, rounded up |
+| `analytics history` | One per 100 requested values, rounded up. Multiply page size by indicator count |
+| `analytics types` | One per 100 listed types, rounded up |
+| `markets fields` | 10 per request |
+
+For example, `--size 50 --type RSI14,SMA50,MACD` requests 150 values and costs two credits even if fewer rows come back. Use `af quota all` to check your remaining credits, rate-limit units and AI prompts.
+
 ### Explore reference data
+
+Use `id` and `name` for the `analytics types` and `markets fields` catalogues. The CLI keeps `friendlyName` for older scripts. The current analytics catalogue omits `isNumerical`, so check each entry for `rawValue` when you need the underlying number.
 
 ```bash
 af refs symbols
@@ -579,7 +611,7 @@ af markets search --interval HOURS4 --macd BUY --min-market-cap 100000000 --disp
 af markets search --support-resistance BROKEN_ABOVE_RESISTANCE --support-resistance-lookback 3 --display-type MARKET_CAP,RSI14
 af markets search --rsi-divergence BULLISH --new-high PERIODS_10 --display-type MARKET_CAP,RSI14,PRICE_CHANGE_1W
 af signals list --direction BULLISH --signals FRESH_MOMENTUM_MACD_SIGNAL_LINE_CROSSOVER --from 2026-03-01
-af analytics history --symbol BTC --type RSI14 --interval DAILY --from 2026-03-01 --to 2026-03-18
+af analytics history --symbol BTC --type RSI14 --interval DAILY --size 10 --sort time,desc
 af news list --from 2026-03-01 --page 0 --size 50
 ```
 
@@ -604,10 +636,11 @@ Example screener body:
 ```json
 {
   "coinTypeFilter": "REGULAR",
-  "tradingTypeFilter": ["SPOT"],
+  "tradingTypeFilter": "SPOT",
   "supportResistanceFilter": "BROKEN_ABOVE_RESISTANCE",
-  "supportResistanceLookBackIntervals": "3",
+  "supportResistanceLookBackIntervals": 3,
   "macdFilter": "BUY",
+  "numericFilters": [{"numericFilterType":"RSI14","gteFilter":30,"lteFilter":70}],
   "minimumMarketCapValue": 10000000
 }
 ```
@@ -616,7 +649,9 @@ How merging works:
 
 - `--filter` accepts inline JSON or `@path/to/file.json`
 - `--stdin-json` reads the JSON body from stdin
-- explicit CLI flags are applied after the JSON body is loaded, so flags win if both set the same field
+- explicit flags override the corresponding filter fields, except for market selection
+- supply `assetType` as a string or an array in JSON, or use the market flag. Combining them is an error
+- use one exchange and one trading type per screener request, including with the legacy `--exchanges` and `--trading-types` spellings
 - in TUI commands, `f` shows that starting filter and `/` remains a local search over loaded rows
 
 The screener request body supports these advanced filter arrays:
@@ -633,7 +668,7 @@ In the TUI, `/` is a local search over the currently loaded rows. It is not a re
 
 ## Enum Appendix
 
-This appendix is a normalized snapshot of the vendored OpenAPI schema in `openapi/altfins-openapi.json` as shipped with this release. For live reference lookups, prefer the runtime commands:
+This appendix follows the [CLI OpenAPI snapshot](openapi/altfins-openapi.json), checked against the public endpoint pages and live reference data on December 12, 2026. Use these commands for current lists.
 
 ```bash
 af refs symbols
@@ -641,6 +676,14 @@ af refs intervals
 af analytics types
 af markets fields
 af signals keys
+```
+
+The live `markets fields` catalogue and the API's `displayType` list differ. The December catalogue lists `LAST_PRICE`, `MACD_SIGNAL` and `MARKET_CAP_TVL_PERFORMANCE`. For screener output, select `lastPrice` with `--fields` and use the documented `--display-type` IDs below, including `MACD_SIGNAL_LINE`, `MARKET_CAP_TVL_PERFORMANCE_90D`, `SUPPORT`, `RESISTANCE` and `RSI_DIVERGENCE`.
+
+### Asset Types
+
+```text
+CRYPTO, STOCKS, FOREX
 ```
 
 ### Intervals
@@ -676,7 +719,7 @@ LEVERAGED, STABLE, REGULAR
 ### Trading Type Filter
 
 ```text
-SPOT, FUTURES, PERPETUAL, FUTURES_OR_PERPETUAL
+ALL, SPOT, FUTURES, PERPETUAL, FUTURES_OR_PERPETUAL
 ```
 
 ### Support and Resistance Filter
@@ -721,13 +764,14 @@ H1_UP, H1_DOWN, H2_UP, H2_DOWN
 ### Signal Filter Type
 
 ```text
-SHORT_TERM_TREND, MEDIUM_TERM_TREND, LONG_TERM_TREND
+SHORT_TERM_TREND, MEDIUM_TERM_TREND, LONG_TERM_TREND, IR_NEW_HIGH_CREATED, IR_NEW_LOW_CREATED
 ```
 
 ### Signal Filter Value
 
 ```text
-STRONG_DOWN, DOWN, NEUTRAL, UP, STRONG_UP, STRONG_DOWN_DOWNGRADE, DOWN_DOWNGRADE, DOWN_UPGRADE
+STRONG_DOWN, DOWN, NEUTRAL, UP, STRONG_UP, NEUTRAL_AND_DOWN, NEUTRAL_AND_UP
+STRONG_DOWN_DOWNGRADE, DOWN_DOWNGRADE, DOWN_UPGRADE
 NEUTRAL_DOWNGRADE, NEUTRAL_UPGRADE, UP_DOWNGRADE, UP_UPGRADE, STRONG_UP_UPGRADE
 ```
 
@@ -761,15 +805,15 @@ PRICE_AT_LEAST_20_PERCENT_MORE_ATH, PRICE_AT_LEAST_30_PERCENT_MORE_ATH
 ```
 
 <details>
-<summary>Analytics Types (146)</summary>
+<summary>Analytics Types (178)</summary>
 
 ```text
-PERFORMANCE, DOLLAR_PRICE, MARKET_CAP, CMC_RANK, CIRCULATING_SUPPLY, HIGH, LOW, PRICE_CHANGE_1D
-PRICE_CHANGE_1W, PRICE_CHANGE_1M, PRICE_CHANGE_3M, PRICE_CHANGE_6M, PRICE_CHANGE_1Y
-PRICE_CHANGE_YTD, TOTAL_REVENUE, TOTAL_REVENUE_1W, TOTAL_REVENUE_1M, TOTAL_REVENUE_ANNUALIZED
-TOTAL_REVENUE_PERFORMANCE, TOTAL_REVENUE_PERFORMANCE_7D, TOTAL_REVENUE_PERFORMANCE_30D
-TOTAL_REVENUE_PERFORMANCE_90D, TOTAL_REVENUE_PERFORMANCE_180D, TOTAL_REVENUE_PERFORMANCE_365D
-PROTOCOL_REVENUE, PROTOCOL_REVENUE_1W, PROTOCOL_REVENUE_1M, PROTOCOL_REVENUE_ANNUALIZED
+SUPPORT_RESISTANCE, PERFORMANCE, HIGH, LOW, PRICE_CHANGE_1D, PRICE_CHANGE_1W, PRICE_CHANGE_1M
+PRICE_CHANGE_3M, PRICE_CHANGE_6M, PRICE_CHANGE_1Y, PRICE_CHANGE_YTD, TOTAL_REVENUE
+TOTAL_REVENUE_1W, TOTAL_REVENUE_1M, TOTAL_REVENUE_ANNUALIZED, TOTAL_REVENUE_PERFORMANCE
+TOTAL_REVENUE_PERFORMANCE_7D, TOTAL_REVENUE_PERFORMANCE_30D, TOTAL_REVENUE_PERFORMANCE_90D
+TOTAL_REVENUE_PERFORMANCE_180D, TOTAL_REVENUE_PERFORMANCE_365D, PROTOCOL_REVENUE
+PROTOCOL_REVENUE_1W, PROTOCOL_REVENUE_1M, PROTOCOL_REVENUE_ANNUALIZED
 PROTOCOL_REVENUE_PERFORMANCE, PROTOCOL_REVENUE_PERFORMANCE_7D, PROTOCOL_REVENUE_PERFORMANCE_30D
 PROTOCOL_REVENUE_PERFORMANCE_90D, PROTOCOL_REVENUE_PERFORMANCE_180D
 PROTOCOL_REVENUE_PERFORMANCE_365D, MARKET_CAP_SALES, MARKET_CAP_FULLY_DILUTED
@@ -781,24 +825,33 @@ MARKET_CAP_PR_PERFORMANCE_180D, MARKET_CAP_PR_PERFORMANCE_365D, TVL, TVL_PERFORM
 TVL_PERFORMANCE_7D, TVL_PERFORMANCE_30D, TVL_PERFORMANCE_90D, TVL_PERFORMANCE_180D
 TVL_PERFORMANCE_365D, MARKET_CAP_TVL, MARKET_CAP_TVL_PERFORMANCE_7D
 MARKET_CAP_TVL_PERFORMANCE_30D, MARKET_CAP_TVL_PERFORMANCE_90D, ATH, ATR, TR_VS_ATR, HIGH_52W
-LOW_52W, VWMA20, VOLUME, VOLUME_AVG, VOLUME_CHANGE, VOLUME_RELATIVE, OBV, OBV_TREND, SMA5, SMA10
-SMA20, SMA30, SMA50, SMA100, SMA200, EMA9, EMA12, EMA13, EMA26, EMA50, EMA100, EMA200
+LOW_52W, VWMA20, VOLUME, VOLUME_AVG, VOLUME_CHANGE, VOLUME_RELATIVE, OBV, OBV_TREND, SMA5
+SMA10, SMA20, SMA30, SMA50, SMA100, SMA200, EMA9, EMA12, EMA13, EMA26, EMA50, EMA100, EMA200
 SMA5_TREND, SMA10_TREND, SMA20_TREND, SMA30_TREND, SMA50_TREND, SMA100_TREND, SMA200_TREND
-EMA9_TREND, EMA12_TREND, EMA13_TREND, EMA26_TREND, EMA50_TREND, EMA100_TREND, EMA200_TREND, RSI9
-RSI14, RSI25, STOCH, STOCH_SLOW, STOCH_RSI, STOCH_RSI_K, STOCH_RSI_D, CCI20, ADX, MOM, MACD
-MACD_SIGNAL_LINE, MACD_HISTOGRAM, WILLIAMS, BULL_POWER, BEAR_POWER, ULTIMATE_OSCILLATOR
-BOLLINGER_BAND_LOWER, BOLLINGER_BAND_UPPER, SHORT_TERM_TREND, MEDIUM_TERM_TREND, LONG_TERM_TREND
-SHORT_TERM_TREND_CHANGE, MEDIUM_TERM_TREND_CHANGE, LONG_TERM_TREND_CHANGE, IR_RSI9, IR_RSI14
-IR_RSI25, IR_STOCH, IR_STOCH_SLOW, IR_WILLIAMS, IR_CCI20, IR_BANDED_OSC, IR_NEW_HIGH_CREATED
+EMA9_TREND, EMA12_TREND, EMA13_TREND, EMA26_TREND, EMA50_TREND, EMA100_TREND, EMA200_TREND
+RSI9, RSI14, RSI25, STOCH, STOCH_SLOW, STOCH_RSI, STOCH_RSI_K, STOCH_RSI_D, CCI20, ADX, MOM
+MACD, MACD_SIGNAL_LINE, MACD_HISTOGRAM, WILLIAMS, BULL_POWER, BEAR_POWER, ULTIMATE_OSCILLATOR
+BOLLINGER_BAND_LOWER, BOLLINGER_BAND_UPPER, SHORT_TERM_TREND, MEDIUM_TERM_TREND
+LONG_TERM_TREND, SHORT_TERM_TREND_CHANGE, MEDIUM_TERM_TREND_CHANGE, LONG_TERM_TREND_CHANGE
+IR_RSI9, IR_RSI14, IR_RSI25, IR_STOCH, IR_STOCH_SLOW, IR_WILLIAMS, IR_CCI20, IR_BANDED_OSC
 IR_NEW_HIGH_CREATED_5, IR_NEW_HIGH_CREATED_10, IR_NEW_HIGH_CREATED_15, IR_NEW_HIGH_CREATED_20
-IR_NEW_HIGH_CREATED_50, IR_NEW_LOW_CREATED, IR_NEW_LOW_CREATED_5, IR_NEW_LOW_CREATED_10
-IR_NEW_LOW_CREATED_15, IR_NEW_LOW_CREATED_20, IR_NEW_LOW_CREATED_50
+IR_NEW_HIGH_CREATED_30, IR_NEW_HIGH_CREATED_50, IR_NEW_LOW_CREATED_5, IR_NEW_LOW_CREATED_10
+IR_NEW_LOW_CREATED_15, IR_NEW_LOW_CREATED_20, IR_NEW_LOW_CREATED_30, IR_NEW_LOW_CREATED_50
+CD_HAMMER, CD_INVERTED_HAMMER, CD_DRAGONFLY_DOJI, CD_PERFECT_DRAGONFLY_DOJI
+CD_BULLISH_SPINNING_TOP, CD_HANGING_MAN, CD_SHOOTING_STAR, CD_GRAVESTONE_DOJI
+CD_PERFECT_GRAVESTONE_DOJI, CD_BEARISH_SPINNING_TOP, CD_BULLISH_KICKER, CD_BULLISH_ENGULFING
+CD_BULLISH_HARAMI, CD_PIERCING_LINE, CD_TWEEZER_BOTTOM, CD_BEARISH_KICKER, CD_BEARISH_ENGULFING
+CD_BEARISH_HARAMI, CD_DARK_CLOUD_COVER, CD_TWEEZER_TOP, CD_MORNING_STAR, CD_MORNING_DOJI_STAR
+CD_BULLISH_ABANDONED_BABY, CD_THREE_WHITE_SOLDIERS, CD_THREE_LINE_STRIKE_BULLISH
+CD_THREE_INSIDE_UP, CD_THREE_OUTSIDE_UP, CD_EVENING_STAR, CD_EVENING_DOJI_STAR
+CD_BEARISH_ABANDONED_BABY, CD_THREE_BLACK_CROWS, CD_THREE_LINE_STRIKE_BEARISH
+CD_THREE_INSIDE_DOWN, CD_THREE_OUTSIDE_DOWN, CD_DOJI
 ```
 
 </details>
 
 <details>
-<summary>Screener displayType values (123)</summary>
+<summary>Screener displayType values (124)</summary>
 
 ```text
 PERFORMANCE, DOLLAR_VOLUME, MARKET_CAP, HIGH, LOW, PRICE_CHANGE_1D, PRICE_CHANGE_1W
@@ -817,7 +870,7 @@ VOLUME_RELATIVE, SMA5, SMA10, SMA20, SMA30, SMA50, SMA100, SMA200, EMA9, EMA12, 
 EMA50, EMA100, EMA200, SMA5_TREND, SMA10_TREND, SMA20_TREND, SMA30_TREND, SMA50_TREND
 SMA100_TREND, SMA200_TREND, EMA9_TREND, EMA12_TREND, EMA13_TREND, EMA26_TREND, EMA50_TREND
 EMA100_TREND, EMA200_TREND, RSI9, RSI14, RSI25, STOCH, STOCH_SLOW, STOCH_RSI, CCI20, ADX, MOM
-MACD, WILLIAMS, BULL_POWER, BEAR_POWER, ULTIMATE_OSCILLATOR, BOLLINGER_BAND_LOWER
+MACD, MACD_HISTOGRAM, WILLIAMS, BULL_POWER, BEAR_POWER, ULTIMATE_OSCILLATOR, BOLLINGER_BAND_LOWER
 BOLLINGER_BAND_UPPER, SHORT_TERM_TREND, MEDIUM_TERM_TREND, LONG_TERM_TREND, TIME, ATH_DATE
 IR_RSI9, IR_RSI14, IR_RSI25, IR_STOCH, IR_STOCH_SLOW, IR_WILLIAMS, IR_CCI20, IR_BANDED_OSC
 SHORT_TERM_TREND_CHANGE, MEDIUM_TERM_TREND_CHANGE, LONG_TERM_TREND_CHANGE, AGE
@@ -829,7 +882,7 @@ RESISTANCE, RSI_DIVERGENCE
 </details>
 
 <details>
-<summary>Signal keys (135)</summary>
+<summary>Signal keys (141)</summary>
 
 ```text
 SIGNALS_SUMMARY_THREE_INSIDE_UP, SIGNALS_SUMMARY_EMA_100_200, SIGNALS_SUMMARY_RISING_WEDGE
@@ -887,6 +940,9 @@ SIGNALS_SUMMARY_RSI_DIVERGENCE, SIGNALS_SUMMARY_SHOOTING_STAR, SIGNALS_SUMMARY_S
 MOMENTUM_UP_DOWN_TREND, SIGNALS_SUMMARY_WITHIN_5_PERCENT_ATH, SIGNALS_SUMMARY_THREE_LINE_STRIKE
 SUPPORT_RESISTANCE_BREAKOUT, SUPPORT_RESISTANCE_APPROACHING
 SUPPORT_RESISTANCE_APPROACHING_OVERSOLD
+SIGNALS_SUMMARY_BULL_POWER, SIGNALS_SUMMARY_BEAR_POWER, SIGNALS_SUMMARY_BULL_UP_PATTERNS
+RESISTANCE_SUPPORT_BREAKOUT_IN_UP_DOWN_TREND, SIGNALS_SUMMARY_PRICE_SMA_200
+SIGNALS_SUMMARY_RSI_DIVERGENCE_HIDDEN
 ```
 
 </details>
@@ -908,10 +964,10 @@ SOLANA_ECOSYSTEM, STABLECOIN, TOKENIZED_ASSETS, TOKENIZED_STOCK, YIELD_FARMING
 </details>
 
 <details>
-<summary>Exchanges (33)</summary>
+<summary>Exchanges (32)</summary>
 
 ```text
-BKEX, BW, BIKI, BIGONE, BINANCE, BIT_Z, BITFOREX, BITMART, BITMAX, BITFINEX, BITGET, BITHUMB
+BKEX, BW, BIKI, BIGONE, BINANCE, BIT_Z, BITFOREX, BITMART, BITFINEX, BITGET, BITHUMB
 BITRUE, BITSO, BYBIT, COINBASE, COINSBIT, CREX_24, DCOIN, DIGI_FINEX, EXMO, GATEIO, HUOBI
 KRAKEN, KUCOIN, LBANK, MEXC, MXC, OKX, PROBIT_EXCHANGE, TOKENOMY, UPBIT, WHITEBIT
 ```
@@ -1111,7 +1167,7 @@ BOLLINGER_BAND_LOWER, BOLLINGER_BAND_UPPER
 ## Project Links
 
 - altFINS API docs: <https://altfins.com/crypto-market-and-analytical-data-api/documentation/>
-- altFINS OpenAPI schema: <https://altfins.com/crypto-market-and-analytical-data-api/openApi.json>
+- [CLI OpenAPI snapshot](openapi/altfins-openapi.json) covers all 21 public v2 operations. The [provider download](https://altfins.com/crypto-market-and-analytical-data-api/openApi.json) still showed 16 and used POST for snapshots at the December review.
 - Contributor workflow: [CONTRIBUTING.md](CONTRIBUTING.md)
 - Release and distribution notes: [docs/releasing.md](docs/releasing.md)
 

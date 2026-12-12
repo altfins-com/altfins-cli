@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"text/tabwriter"
@@ -147,10 +148,10 @@ func toTableData(data any, fields []string) (tableData, error) {
 		return tabularMaps([]map[string]any{value}, fields), nil
 	case []altfins.AssetInfo:
 		if len(fields) == 0 {
-			fields = []string{"name", "friendlyName"}
+			fields = []string{"symbol", "assetType", "name"}
 		}
 		return projectTable(tableData{
-			Headers: []string{"name", "friendlyName", "platforms"},
+			Headers: []string{"symbol", "assetType", "name", "friendlyName", "platforms"},
 			Rows:    mapAssets(value),
 		}, fields), nil
 	case []string:
@@ -160,11 +161,14 @@ func toTableData(data any, fields []string) (tableData, error) {
 		}
 		return projectTable(tableData{Headers: []string{"value"}, Rows: rows}, fields), nil
 	case []altfins.ValueType:
+		if len(fields) == 0 {
+			fields = []string{"id", "name"}
+		}
 		rows := make([][]string, 0, len(value))
 		for _, item := range value {
-			rows = append(rows, []string{item.ID, item.FriendlyName})
+			rows = append(rows, []string{item.ID, item.Name, item.FriendlyName})
 		}
-		return projectTable(tableData{Headers: []string{"id", "friendlyName"}, Rows: rows}, fields), nil
+		return projectTable(tableData{Headers: []string{"id", "name", "friendlyName"}, Rows: rows}, fields), nil
 	case []altfins.SignalLabel:
 		rows := make([][]string, 0, len(value))
 		for _, item := range value {
@@ -172,11 +176,21 @@ func toTableData(data any, fields []string) (tableData, error) {
 		}
 		return projectTable(tableData{Headers: []string{"signalKey", "signalType", "trendSensitive", "nameBullish", "nameBearish"}, Rows: rows}, fields), nil
 	case []altfins.AnalyticsType:
+		if len(fields) == 0 {
+			fields = []string{"id", "name"}
+			if slices.ContainsFunc(value, func(item altfins.AnalyticsType) bool { return item.IsNumerical != nil }) {
+				fields = append(fields, "isNumerical")
+			}
+		}
 		rows := make([][]string, 0, len(value))
 		for _, item := range value {
-			rows = append(rows, []string{item.ID, item.FriendlyName, fmt.Sprintf("%t", item.IsNumerical)})
+			numeric := ""
+			if item.IsNumerical != nil {
+				numeric = fmt.Sprint(*item.IsNumerical)
+			}
+			rows = append(rows, []string{item.ID, item.Name, item.FriendlyName, numeric})
 		}
-		return projectTable(tableData{Headers: []string{"id", "friendlyName", "isNumerical"}, Rows: rows}, fields), nil
+		return projectTable(tableData{Headers: []string{"id", "name", "friendlyName", "isNumerical"}, Rows: rows}, fields), nil
 	case int64:
 		return tableData{Headers: []string{"value"}, Rows: [][]string{{fmt.Sprintf("%d", value)}}}, nil
 	case altfins.PermitsInfo:
@@ -187,22 +201,30 @@ func toTableData(data any, fields []string) (tableData, error) {
 	case altfins.Page[altfins.ScreenerSearchResult]:
 		return tabularScreenerPage(value, fields), nil
 	case altfins.Page[altfins.SignalFeedItem]:
+		headers := []string{"timestamp", "symbol", "assetType", "symbolName", "direction", "bullish", "signalKey", "signalName", "signalPrice", "lastPrice", "priceChange", "marketCap", "eventKind", "levels"}
+		withEvent := slices.Contains(fields, "eventDetails")
+		if withEvent {
+			headers = append(headers, "eventDetails")
+		}
 		rows := make([][]string, 0, len(value.Content))
 		for _, item := range value.Content {
-			rows = append(rows, []string{
-				item.Timestamp.Format(time.RFC3339),
-				item.Symbol,
-				item.SymbolName,
-				item.DirectionLabel(),
-				item.BullishText(),
-				item.SignalKey,
-				item.SignalName,
-				item.LastPrice,
-				item.PriceChange,
-				item.MarketCap,
-			})
+			var price, kind, levels, event string
+			if e := item.EventDetails; e != nil {
+				price, kind = e.SignalPrice, e.Kind
+				if len(e.Levels) > 0 {
+					levels = stringify(e.Levels)
+				}
+				if withEvent {
+					event = stringify(e)
+				}
+			}
+			row := []string{item.Timestamp.Format(time.RFC3339), item.Symbol, item.AssetType, item.SymbolName, item.DirectionLabel(), item.BullishText(), item.SignalKey, item.SignalName, price, item.LastPrice, item.PriceChange, item.MarketCap, kind, levels}
+			if withEvent {
+				row = append(row, event)
+			}
+			rows = append(rows, row)
 		}
-		return projectTable(tableData{Headers: []string{"timestamp", "symbol", "symbolName", "direction", "bullish", "signalKey", "signalName", "lastPrice", "priceChange", "marketCap"}, Rows: rows}, fields), nil
+		return projectTable(tableData{Headers: headers, Rows: rows}, fields), nil
 	case altfins.Page[altfins.NewsSummary]:
 		rows := make([][]string, 0, len(value.Content))
 		for _, item := range value.Content {
@@ -226,6 +248,23 @@ func toTableData(data any, fields []string) (tableData, error) {
 	case altfins.Page[altfins.OHLCVData]:
 		return ohlcvRows(value.Content, fields), nil
 	case altfins.Page[altfins.AnalyticsHistoryData]:
+		if len(value.Content) > 0 && len(value.Content[0].Analytics) > 0 {
+			if len(fields) == 0 {
+				fields = []string{"symbol", "assetType", "name", "time"}
+				for _, metric := range value.Content[0].Analytics {
+					fields = append(fields, metric.ID)
+				}
+			}
+			rows := make([]map[string]any, 0, len(value.Content))
+			for _, item := range value.Content {
+				row, err := normalizeJSONValue(item)
+				if err != nil {
+					return tableData{}, err
+				}
+				rows = append(rows, flattenJSONObject(row.(map[string]any)))
+			}
+			return tabularMaps(rows, fields), nil
+		}
 		headers := []string{"symbol", "time", "value", "nonNumericalValue"}
 		for _, item := range value.Content {
 			if item.SupportResistance != nil {
@@ -280,7 +319,7 @@ func counter(v *int64) string {
 func mapAssets(items []altfins.AssetInfo) [][]string {
 	rows := make([][]string, 0, len(items))
 	for _, item := range items {
-		rows = append(rows, []string{item.Name, item.FriendlyName, stringify(item.Platforms)})
+		rows = append(rows, []string{item.Symbol, item.AssetType, item.Name, item.FriendlyName, stringify(item.Platforms)})
 	}
 	return rows
 }
@@ -289,8 +328,8 @@ func ohlcvRows(items []altfins.OHLCVData, fields []string) tableData {
 	rows := make([][]string, 0, len(items))
 	for _, item := range items {
 		rows = append(rows, []string{
-			item.Symbol,
-			item.Time.Format(time.RFC3339),
+			item.Symbol, item.AssetType, item.Name,
+			item.Time.Format(time.RFC3339Nano),
 			item.Open,
 			item.High,
 			item.Low,
@@ -298,11 +337,15 @@ func ohlcvRows(items []altfins.OHLCVData, fields []string) tableData {
 			item.Volume,
 		})
 	}
-	return projectTable(tableData{Headers: []string{"symbol", "time", "open", "high", "low", "close", "volume"}, Rows: rows}, fields)
+	return projectTable(tableData{Headers: []string{"symbol", "assetType", "name", "time", "open", "high", "low", "close", "volume"}, Rows: rows}, fields)
 }
 
 func tabularScreenerPage(page altfins.Page[altfins.ScreenerSearchResult], fields []string) tableData {
 	headers := []string{"symbol", "name", "lastPrice"}
+	hasType := slices.ContainsFunc(page.Content, func(row altfins.ScreenerSearchResult) bool { return row.AssetType != "" })
+	if hasType {
+		headers = append(headers, "assetType")
+	}
 	additional := make([]string, 0)
 	keySet := map[string]struct{}{}
 	for _, item := range page.Content {
@@ -319,6 +362,9 @@ func tabularScreenerPage(page altfins.Page[altfins.ScreenerSearchResult], fields
 	rows := make([][]string, 0, len(page.Content))
 	for _, item := range page.Content {
 		row := []string{item.Symbol, item.Name, item.LastPrice}
+		if hasType {
+			row = append(row, item.AssetType)
+		}
 		for _, key := range additional {
 			row = append(row, stringify(item.AdditionalData[key]))
 		}
@@ -514,10 +560,37 @@ func projectJSONObject(item map[string]any, fields []string) map[string]any {
 
 func flattenJSONObject(item map[string]any) map[string]any {
 	flattened := cloneMap(item)
-	additional, ok := flattened["additionalData"].(map[string]any)
-	if !ok {
-		return flattened
+	if e, ok := item["eventDetails"].(map[string]any); ok {
+		flattened["eventKind"] = e["kind"]
+		flattened["signalPrice"] = e["signalPrice"]
+		flattened["levels"] = e["levels"]
+	} else if _, signal := item["signalKey"]; signal && item["timestamp"] != nil {
+		flattened["eventDetails"] = nil
+		flattened["eventKind"], flattened["signalPrice"], flattened["levels"] = nil, nil, nil
 	}
+	if metrics, ok := item["analytics"].([]any); ok {
+		for _, entry := range metrics {
+			m, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			id, ok := m["id"].(string)
+			if !ok {
+				continue
+			}
+			v := m["value"]
+			if raw, ok := m["rawValue"]; ok {
+				v = raw
+			}
+			if _, ok := m["candleEnd"]; ok {
+				v = m
+			}
+			if _, exists := flattened[id]; !exists {
+				flattened[id] = v
+			}
+		}
+	}
+	additional, _ := flattened["additionalData"].(map[string]any)
 	for key, value := range additional {
 		if _, exists := flattened[key]; !exists {
 			flattened[key] = value

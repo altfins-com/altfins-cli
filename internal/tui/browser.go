@@ -41,6 +41,7 @@ type browserItem struct {
 	description string
 	filterValue string
 	symbol      string
+	assetType   string
 	details     map[string]string
 	pageNumber  int
 }
@@ -651,7 +652,7 @@ func (m *browserModel) loadChartForSelection() tea.Cmd {
 	if preset.Interval == "" || preset.Bars <= 0 {
 		return nil
 	}
-	key := chartCacheKey(selected.symbol, preset)
+	key := chartCacheKey(selected.symbol, selected.assetType, preset)
 	if state, ok := m.charts[key]; ok {
 		if state.Err == nil {
 			return nil
@@ -663,9 +664,17 @@ func (m *browserModel) loadChartForSelection() tea.Cmd {
 	}
 	m.chartLoading[key] = true
 
-	symbol := selected.symbol
+	symbol, assetType := selected.symbol, selected.assetType
 	return func() tea.Msg {
-		page, err := m.client.OHLCVHistory(context.Background(), altfins.Paging{Size: preset.Bars}, map[string]any{
+		client := m.client
+		if assetType != "" {
+			var err error
+			client, err = client.WithAssetTypes(assetType)
+			if err != nil {
+				return chartMsg{key: key, state: newChartState(symbol, preset, nil, err)}
+			}
+		}
+		page, err := client.OHLCVHistory(context.Background(), altfins.Paging{Size: preset.Bars}, map[string]any{
 			"symbol":       symbol,
 			"timeInterval": preset.Interval,
 		})
@@ -864,7 +873,7 @@ func (m browserModel) currentRenderedChart(width, height int) renderedChart {
 		}
 	}
 	preset := m.activeChartPreset()
-	key := chartCacheKey(selected.symbol, preset)
+	key := chartCacheKey(selected.symbol, selected.assetType, preset)
 	if m.chartLoading[key] {
 		return renderedChart{
 			Title:         fmt.Sprintf("%s  %s  %d candles", selected.symbol, preset.Interval, preset.Bars),
@@ -885,8 +894,8 @@ func (m browserModel) currentRenderedChart(width, height int) renderedChart {
 	return renderChart(state, width, height, m.chartMode)
 }
 
-func chartCacheKey(symbol string, preset chartPreset) string {
-	return fmt.Sprintf("%s|%s|%d", strings.ToUpper(strings.TrimSpace(symbol)), preset.Interval, preset.Bars)
+func chartCacheKey(symbol, assetType string, preset chartPreset) string {
+	return fmt.Sprintf("%s|%s|%s|%d", assetType, strings.ToUpper(strings.TrimSpace(symbol)), preset.Interval, preset.Bars)
 }
 
 func batchCmds(cmds ...tea.Cmd) tea.Cmd {

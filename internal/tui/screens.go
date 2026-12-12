@@ -69,6 +69,7 @@ func loadMarkets(ctx context.Context, client *altfins.Client, filter map[string]
 	items := make([]browserItem, 0, len(page.Content))
 	for _, item := range page.Content {
 		details := map[string]string{
+			"assetType": item.AssetType,
 			"symbol":    item.Symbol,
 			"name":      item.Name,
 			"lastPrice": item.LastPrice,
@@ -82,10 +83,11 @@ func loadMarkets(ctx context.Context, client *altfins.Client, filter map[string]
 			details[key] = stringify(item.AdditionalData[key])
 		}
 		items = append(items, browserItem{
-			title:       fmt.Sprintf("%s (%s)", item.Name, item.Symbol),
+			title:       strings.TrimSpace(fmt.Sprintf("%s (%s) %s", item.Name, item.Symbol, item.AssetType)),
 			description: "Last price " + item.LastPrice,
-			filterValue: item.Name + " " + item.Symbol,
+			filterValue: item.Name + " " + item.Symbol + " " + item.AssetType,
 			symbol:      item.Symbol,
+			assetType:   item.AssetType,
 			details:     details,
 		})
 	}
@@ -107,11 +109,13 @@ func loadSignals(ctx context.Context, client *altfins.Client, filter map[string]
 	for _, item := range page.Content {
 		direction := item.DirectionLabel()
 		items = append(items, browserItem{
-			title:       fmt.Sprintf("%s %s", item.Symbol, item.SignalName),
+			title:       strings.TrimSpace(fmt.Sprintf("%s %s %s", item.Symbol, item.AssetType, item.SignalName)),
 			description: fmt.Sprintf("%s | %s | %s", direction, item.LastPrice, item.Timestamp.Format("2006-01-02 15:04")),
-			filterValue: strings.Join([]string{item.Symbol, item.SymbolName, item.SignalKey, item.SignalName}, " "),
+			filterValue: strings.Join([]string{item.Symbol, item.AssetType, item.SymbolName, item.SignalKey, item.SignalName}, " "),
 			symbol:      item.Symbol,
+			assetType:   item.AssetType,
 			details: map[string]string{
+				"assetType":   item.AssetType,
 				"timestamp":   item.Timestamp.Format(timeLayout),
 				"direction":   direction,
 				"bullish":     item.BullishText(),
@@ -124,6 +128,14 @@ func loadSignals(ctx context.Context, client *altfins.Client, filter map[string]
 				"marketCap":   item.MarketCap,
 			},
 		})
+		if e := item.EventDetails; e != nil {
+			details := items[len(items)-1].details
+			details["eventKind"] = e.Kind
+			details["signalPrice"] = e.SignalPrice
+			if len(e.Levels) > 0 {
+				details["levels"] = stringify(e.Levels)
+			}
+		}
 	}
 	return browserPageFrom(page, items), nil
 }

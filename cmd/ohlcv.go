@@ -20,15 +20,15 @@ func newOHLCVCommand() *cobra.Command {
 		Use:   "snapshot",
 		Short: "Get latest OHLCV snapshot",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := clientFor(cmd)
-			if err != nil {
-				return err
-			}
 			filter, err := loadBodyFlags(cmd, snapshotFlags)
 			if err != nil {
 				return err
 			}
-			if items := csvValues(snapshotSymbols); len(items) > 0 {
+			client, err := clientFor(cmd)
+			if err != nil {
+				return err
+			}
+			if items := csvValues(snapshotSymbols); cmd.Flags().Changed("symbols") {
 				filter["symbols"] = items
 			}
 			if snapshotInterval != "" {
@@ -38,7 +38,8 @@ func newOHLCVCommand() *cobra.Command {
 			return handleResult(cmd, data, err)
 		},
 	}
-	markRemoteQuery(snapshotCmd, "POST", "/api/v2/public/ohlcv/snapshot-requests")
+	bindAssetTypes(snapshotCmd)
+	markRemoteQuery(snapshotCmd, "GET", "/api/v2/public/ohlcv/snapshot-requests")
 	snapshotFlags.bind(snapshotCmd)
 	snapshotCmd.Flags().StringVar(&snapshotSymbols, "symbols", "", "Comma-separated symbols")
 	snapshotCmd.Flags().StringVar(&snapshotInterval, "interval", "", "Time interval, e.g. DAILY")
@@ -54,11 +55,11 @@ func newOHLCVCommand() *cobra.Command {
 		Use:   "history",
 		Short: "Get historical OHLCV candles",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := clientFor(cmd)
+			filter, err := loadBodyFlags(cmd, historyFlags)
 			if err != nil {
 				return err
 			}
-			filter, err := loadBodyFlags(cmd, historyFlags)
+			client, err := clientFor(cmd)
 			if err != nil {
 				return err
 			}
@@ -82,6 +83,7 @@ func newOHLCVCommand() *cobra.Command {
 			return handleResult(cmd, data, err)
 		},
 	}
+	bindAssetTypes(historyCmd)
 	markRemoteQuery(historyCmd, "POST", "/api/v2/public/ohlcv/history-requests")
 	historyPaging.bind(historyCmd)
 	historyFlags.bind(historyCmd)

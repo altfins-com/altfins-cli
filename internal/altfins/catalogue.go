@@ -7,26 +7,36 @@ import (
 	"strings"
 )
 
-// Catalogue IDs are authoritative. Only the stock and FX namespaces identify a class.
+func (a AssetInfo) alias() string {
+	switch a.AssetType {
+	case "STOCKS":
+		return "CS_" + strings.TrimPrefix(a.Symbol, "CS_")
+	case "FOREX":
+		return "FX_" + pairCode(a.Symbol)
+	}
+	return a.Symbol
+}
+
 func FilterSymbols(catalogue []AssetInfo, class, search string) ([]AssetInfo, error) {
-	prefix := ""
-	switch strings.ToLower(class) {
-	case "":
-	case "stock":
-		prefix = "CS_"
-	case "forex":
-		prefix = "FX_"
+	kind := strings.ToUpper(class)
+	switch kind {
+	case "STOCK":
+		kind = "STOCKS"
+	case "", "FOREX":
 	default:
 		return nil, fmt.Errorf("unknown asset class %q (use stock or forex)", class)
 	}
 	needle := strings.ToUpper(strings.TrimSpace(search))
-	pair := strings.ReplaceAll(needle, "/", "")
 	matches := []AssetInfo{}
 	for _, asset := range catalogue {
-		if !strings.HasPrefix(asset.Name, prefix) {
+		if kind != "" && asset.AssetType != kind {
 			continue
 		}
-		if strings.Contains(strings.ToUpper(asset.FriendlyName), needle) || strings.Contains(strings.ToUpper(asset.Name), needle) || (strings.HasPrefix(asset.Name, "FX_") && strings.TrimPrefix(asset.Name, "FX_") == pair) {
+		if strings.Contains(strings.ToUpper(asset.Symbol), needle) ||
+			strings.Contains(strings.ToUpper(asset.Name), needle) ||
+			strings.Contains(strings.ToUpper(asset.FriendlyName), needle) ||
+			strings.Contains(strings.ToUpper(asset.alias()), needle) ||
+			(asset.AssetType == "FOREX" && pairCode(asset.Symbol) == pairCode(needle)) {
 			matches = append(matches, asset)
 		}
 	}
@@ -82,25 +92,25 @@ func (c *Client) MarketsByClass(ctx context.Context, paging Paging, filter map[s
 	// Narrow to an explicitly supplied list, including an explicitly empty one.
 	var requested map[string]bool
 	if v, ok := filter["symbols"]; ok {
-		requested = map[string]bool{}
 		switch ids := v.(type) {
 		case []string:
-			for _, id := range ids {
-				requested[id] = true
+			if len(ids) == 0 {
+				return empty, nil
 			}
 		case []any:
-			for _, v := range ids {
-				id, ok := v.(string)
-				if !ok {
-					return empty, fmt.Errorf("symbols must be an array of identifiers")
-				}
-				requested[id] = true
+			if len(ids) == 0 {
+				return empty, nil
 			}
 		default:
 			return empty, fmt.Errorf("symbols must be an array of identifiers")
 		}
-		if len(requested) == 0 {
-			return empty, nil
+		ids, err := StringList(v)
+		if err != nil {
+			return empty, err
+		}
+		requested = map[string]bool{}
+		for _, id := range ids {
+			requested[strings.ToUpper(strings.ReplaceAll(id, "/", ""))] = true
 		}
 	}
 	catalogue, err := c.Symbols(ctx)
@@ -121,8 +131,8 @@ func (c *Client) MarketsByClass(ctx context.Context, paging Paging, filter map[s
 	}
 	ids := []string{}
 	for _, asset := range matches {
-		if requested == nil || requested[asset.Name] {
-			ids = append(ids, asset.Name)
+		if requested == nil || requested[asset.Symbol] || requested[asset.alias()] || (asset.AssetType == "FOREX" && requested[pairCode(asset.Symbol)]) {
+			ids = append(ids, asset.Symbol)
 		}
 	}
 	if len(ids) == 0 {

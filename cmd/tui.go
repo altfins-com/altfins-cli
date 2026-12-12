@@ -39,16 +39,16 @@ func newTUIBrowserCommand(use, short, path string, constructor func(*tui.Depende
 				return fmt.Errorf("--dry-run is not supported for TUI commands")
 			}
 
-			client, err := factory.NewClient()
-			if err != nil {
-				return err
-			}
 			resolved, err := factory.ResolveConfig()
 			if err != nil {
 				return err
 			}
 
 			filter, err := loadBodyFlags(cmd, filterFlags)
+			if err != nil {
+				return err
+			}
+			client, err := clientFor(cmd)
 			if err != nil {
 				return err
 			}
@@ -76,6 +76,9 @@ func newTUIBrowserCommand(use, short, path string, constructor func(*tui.Depende
 	}
 	markInteractive(cmd, path)
 	filterFlags.bind(cmd)
+	if use == "markets" || use == "signals" {
+		bindAssetTypes(cmd)
+	}
 	if use != "news" {
 		cmd.Flags().StringVar(&symbol, "symbol", "", "Optional symbol seed filter")
 	}

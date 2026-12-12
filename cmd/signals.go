@@ -38,15 +38,15 @@ func newSignalsCommand() *cobra.Command {
 		Use:   "list",
 		Short: "Query the trading signal feed",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := clientFor(cmd)
-			if err != nil {
-				return err
-			}
 			filter, err := loadBodyFlags(cmd, bodyFlags)
 			if err != nil {
 				return err
 			}
-			if items := csvValues(symbols); len(items) > 0 {
+			client, err := clientFor(cmd)
+			if err != nil {
+				return err
+			}
+			if items := csvValues(symbols); cmd.Flags().Changed("symbols") {
 				filter["symbols"] = items
 			}
 			if items := csvValues(signals); len(items) > 0 {
@@ -69,6 +69,7 @@ func newSignalsCommand() *cobra.Command {
 			return handleResult(cmd, data, err)
 		},
 	}
+	bindAssetTypes(listCmd)
 	markRemoteQuery(listCmd, "POST", "/api/v2/public/signals-feed/search-requests")
 	paging.bind(listCmd)
 	bodyFlags.bind(listCmd)

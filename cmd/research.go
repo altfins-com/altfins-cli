@@ -33,6 +33,7 @@ func newPresetCommand() *cobra.Command {
 	cmd.Flags().StringVar(&interval, "interval", "", "Candle interval")
 	cmd.Flags().StringVar(&display, "display-type", "", "Comma-separated screener fields")
 	paging.bind(cmd)
+	bindAssetTypes(cmd)
 	markRemoteQuery(cmd, "POST", altfins.PresetPath)
 	return cmd
 }
@@ -40,8 +41,8 @@ func newPresetCommand() *cobra.Command {
 func newPatternsCommand() *cobra.Command {
 	var bodyFlags jsonBodyFlags
 	var paging pagingFlags
-	var symbol, interval string
-	cmd := &cobra.Command{Use: "list", Short: "Find crypto chart patterns (plan-dependent coverage)", RunE: func(cmd *cobra.Command, _ []string) error {
+	var symbol, interval, pattern, stage, direction string
+	cmd := &cobra.Command{Use: "list", Short: "Find crypto, stock and forex chart patterns (plan-dependent coverage)", RunE: func(cmd *cobra.Command, _ []string) error {
 		body, err := loadBodyFlags(cmd, bodyFlags)
 		if err != nil {
 			return err
@@ -56,13 +57,22 @@ func newPatternsCommand() *cobra.Command {
 		if err != nil {
 			return err
 		}
+		for key, value := range map[string]string{"patternType": pattern, "patternResultType": stage, "patternDirection": direction} {
+			if value != "" {
+				body[key] = strings.ToUpper(strings.TrimSpace(value))
+			}
+		}
 		data, err := c.Patterns(cmd.Context(), paging.value(), body)
 		return handleResult(cmd, data, err)
 	}}
-	cmd.Flags().StringVar(&symbol, "symbol", "", "Crypto identifier, e.g. BTC")
+	cmd.Flags().StringVar(&pattern, "pattern-type", "", "CHART_PATTERNS, FIBONACCI_PATTERNS, KEY_LEVELS, CONSECUTIVE_CANDLES or BIG_MOVEMENT")
+	cmd.Flags().StringVar(&stage, "stage", "", "EMERGING, BREAKOUT, APPROACH or COMPLETED")
+	cmd.Flags().StringVar(&direction, "direction", "", "BUY or SELL")
+	cmd.Flags().StringVar(&symbol, "symbol", "", "Symbol, e.g. BTC, NVDA or EUR/USD")
 	cmd.Flags().StringVar(&interval, "interval", "", "Candle interval")
 	paging.bind(cmd)
 	bodyFlags.bind(cmd)
+	bindAssetTypes(cmd)
 	markRemoteQuery(cmd, "POST", altfins.PatternsPath)
 	group := &cobra.Command{Use: "patterns", Short: "Chart-pattern queries"}
 	group.AddCommand(cmd)
@@ -70,10 +80,13 @@ func newPatternsCommand() *cobra.Command {
 }
 
 func newSetupsCommand() *cobra.Command {
-	group := &cobra.Command{Use: "setups", Short: "Stored and generated AI trade setups for supported coins"}
+	group := &cobra.Command{Use: "setups", Short: "Stored and generated AI trade setups for supported assets"}
 	var paging pagingFlags
 	var symbols, from, to, interval, direction, confidence, creator, source string
 	list := &cobra.Command{Use: "list", Short: "Read stored setups (defaults to the newest matching UTC day)", RunE: func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("symbols") && strings.TrimSpace(symbols) == "" {
+			return fmt.Errorf("--symbols cannot be empty")
+		}
 		q := url.Values{}
 		for k, v := range map[string]string{"symbols": symbols, "createdBy": creator, "generatedVia": source, "timeInterval": interval, "tradingDirection": direction, "confidence": confidence} {
 			if v != "" {
@@ -108,6 +121,7 @@ func newSetupsCommand() *cobra.Command {
 	list.Flags().StringVar(&creator, "created-by", "ALTFINS", "ALTFINS or ME")
 	list.Flags().StringVar(&source, "generated-via", "", "GUI or REST for your own setups")
 	paging.bind(list)
+	bindAssetTypes(list)
 	markRemoteQuery(list, "GET", altfins.SetupsPath+"search-requests")
 	var id int64
 	report := &cobra.Command{Use: "report", Short: "Read a Markdown report or pending status (one API credit)", RunE: func(cmd *cobra.Command, _ []string) error {
@@ -137,7 +151,7 @@ func newSetupsCommand() *cobra.Command {
 		if !yes && !f.Options.DryRun {
 			return &app.ConfirmationRequiredError{Command: "af setups generate", Flags: []string{"--yes"}, Message: "generation consumes one monthly AI prompt, including reused results. Confirm with --yes"}
 		}
-		c, err := f.NewClient()
+		c, err := clientFor(cmd)
 		if err != nil {
 			return err
 		}
@@ -147,10 +161,11 @@ func newSetupsCommand() *cobra.Command {
 		}
 		return handleResult(cmd, data, err)
 	}}
-	gen.Flags().StringVar(&symbol, "symbol", "", "Supported coin symbol")
+	gen.Flags().StringVar(&symbol, "symbol", "", "Supported asset symbol")
 	gen.MarkFlagRequired("symbol")
 	gen.Flags().StringVar(&genInterval, "interval", "DAILY", "Candle interval")
 	gen.Flags().BoolVar(&yes, "yes", false, "Confirm use of one monthly AI prompt")
+	bindAssetTypes(gen)
 	annotateEndpoint(gen, "GET", altfins.SetupsPath+"generate")
 	annotateSafety(gen, safetyMeta{OperationType: OpRemoteWrite, MutatesRemoteState: true, DryRunSupported: true, ConfirmationRequired: true, ConfirmationFlags: []string{"--yes"}, ConfirmationExitCode: app.ConfirmationRequiredExitCode})
 	group.AddCommand(list, report, gen)

@@ -52,6 +52,21 @@ func loadBodyFlags(cmd *cobra.Command, flags jsonBodyFlags) (map[string]any, err
 	if err == nil && body == nil {
 		return nil, fmt.Errorf("expected a JSON object")
 	}
+	if err == nil && cmd.Flags().Lookup("asset-type") != nil {
+		if v, ok := body["assetType"]; ok {
+			if cmd.Flags().Changed("asset-type") || (cmd.Flags().Lookup("asset-class") != nil && cmd.Flags().Changed("asset-class")) {
+				return nil, fmt.Errorf("provide assetType in the filter or via a flag only once")
+			}
+			values, err := altfins.StringList(v)
+			if err != nil {
+				return nil, fmt.Errorf("assetType: %w", err)
+			}
+			if err := cmd.Flags().Set("asset-type", strings.Join(values, ",")); err != nil {
+				return nil, err
+			}
+			delete(body, "assetType")
+		}
+	}
 	return body, err
 }
 
@@ -67,12 +82,33 @@ func factoryFor(cmd *cobra.Command) (*app.Factory, error) {
 	return factory, nil
 }
 
+func bindAssetTypes(cmd *cobra.Command) {
+	cmd.Flags().StringSlice("asset-type", nil, "Filter by crypto, stocks or forex (comma-separated or repeated)")
+	if cmd.Flags().Lookup("asset-class") != nil {
+		cmd.MarkFlagsMutuallyExclusive("asset-class", "asset-type")
+	}
+}
+
 func clientFor(cmd *cobra.Command) (*altfins.Client, error) {
 	factory, err := factoryFor(cmd)
 	if err != nil {
 		return nil, err
 	}
-	return factory.NewClient()
+	client, err := factory.NewClient()
+	if err != nil || cmd.Flags().Lookup("asset-type") == nil {
+		return client, err
+	}
+	if cmd.Flags().Changed("asset-type") {
+		values, err := cmd.Flags().GetStringSlice("asset-type")
+		if err != nil {
+			return nil, err
+		}
+		return client.WithAssetTypes(values...)
+	}
+	if flag := cmd.Flags().Lookup("asset-class"); flag != nil && flag.Changed {
+		return client.WithAssetTypes(flag.Value.String())
+	}
+	return client, nil
 }
 
 func mcpClientFor(cmd *cobra.Command) (*altfins.MCPClient, error) {

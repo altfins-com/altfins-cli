@@ -51,11 +51,11 @@ func newMarketsCommand() *cobra.Command {
 		Use:   "search",
 		Short: "Run a screener market search",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := clientFor(cmd)
+			filter, err := loadBodyFlags(cmd, bodyFlags)
 			if err != nil {
 				return err
 			}
-			filter, err := loadBodyFlags(cmd, bodyFlags)
+			client, err := clientFor(cmd)
 			if err != nil {
 				return err
 			}
@@ -132,6 +132,7 @@ func newMarketsCommand() *cobra.Command {
 	paging.bind(searchCmd)
 	bodyFlags.bind(searchCmd)
 	searchCmd.Flags().StringVar(&assetClass, "asset-class", "", "Rank the entire stock or forex catalogue (credits depend on symbol count)")
+	bindAssetTypes(searchCmd)
 	searchCmd.Flags().StringVar(&percentATH, "percent-down-from-ath", "", "Percent-down-from-ATH filter enum")
 	searchCmd.Flags().StringVar(&tradingTypes, "trading-type", "", "Single trading type")
 	searchCmd.Flags().StringVar(&exchanges, "exchange", "", "Single exchange")

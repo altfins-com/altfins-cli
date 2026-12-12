@@ -32,6 +32,7 @@ func newRefsCommand() *cobra.Command {
 	}
 	symbolsCmd.Flags().StringVar(&search, "search", "", "Match an identifier or instrument name")
 	symbolsCmd.Flags().StringVar(&class, "asset-class", "", "Limit to stock or forex identifiers")
+	bindAssetTypes(symbolsCmd)
 	markRemoteQuery(symbolsCmd, "GET", "/api/v2/public/symbols")
 
 	intervalsCmd := &cobra.Command{

@@ -29,27 +29,27 @@ func newAnalyticsCommand() *cobra.Command {
 	var paging pagingFlags
 	var bodyFlags jsonBodyFlags
 	var symbol string
-	var analyticsType string
+	var analyticsType []string
 	var interval string
 	var from string
 	var to string
 
 	historyCmd := &cobra.Command{
 		Use:   "history",
-		Short: "Fetch historical analytics data for a symbol and metric",
+		Short: "Fetch historical analytics data for a symbol and up to 20 indicators",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			client, err := clientFor(cmd)
+			filter, err := loadBodyFlags(cmd, bodyFlags)
 			if err != nil {
 				return err
 			}
-			filter, err := loadBodyFlags(cmd, bodyFlags)
+			client, err := clientFor(cmd)
 			if err != nil {
 				return err
 			}
 			if symbol != "" {
 				filter["symbol"] = symbol
 			}
-			if analyticsType != "" {
+			if cmd.Flags().Changed("type") {
 				filter["analyticsType"] = analyticsType
 			}
 			if interval != "" {
@@ -69,11 +69,12 @@ func newAnalyticsCommand() *cobra.Command {
 			return handleResult(cmd, data, err)
 		},
 	}
+	bindAssetTypes(historyCmd)
 	markRemoteQuery(historyCmd, "POST", "/api/v2/public/analytics/search-requests")
 	paging.bind(historyCmd)
 	bodyFlags.bind(historyCmd)
 	historyCmd.Flags().StringVar(&symbol, "symbol", "", "Symbol, e.g. BTC")
-	historyCmd.Flags().StringVar(&analyticsType, "type", "", "Analytics type id, e.g. RSI14")
+	historyCmd.Flags().StringSliceVar(&analyticsType, "type", nil, "1 to 20 indicator IDs, e.g. RSI14,SMA50 (repeatable)")
 	historyCmd.Flags().StringVar(&interval, "interval", "", "Time interval")
 	historyCmd.Flags().StringVar(&from, "from", "", "From date/datetime")
 	historyCmd.Flags().StringVar(&to, "to", "", "To date/datetime")

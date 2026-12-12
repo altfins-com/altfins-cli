@@ -343,7 +343,7 @@ func TestChartLoadRetriesAfterCachedError(t *testing.T) {
 	m := updated.(browserModel)
 
 	preset := m.activeChartPreset()
-	key := chartCacheKey("BTC", preset)
+	key := chartCacheKey("BTC", "", preset)
 	m.charts[key] = chartState{Symbol: "BTC", Interval: preset.Interval, Bars: preset.Bars, Err: errors.New("boom")}
 	m.chartLoading = map[string]bool{}
 
@@ -357,8 +357,8 @@ func TestChartLoadRetriesAfterCachedError(t *testing.T) {
 }
 
 func TestChartCacheKeySeparatesIntervals(t *testing.T) {
-	hourly := chartCacheKey("btc", chartPreset{Interval: "HOURLY", Bars: 48})
-	daily := chartCacheKey("BTC", chartPreset{Interval: "DAILY", Bars: 30})
+	hourly := chartCacheKey("btc", "", chartPreset{Interval: "HOURLY", Bars: 48})
+	daily := chartCacheKey("BTC", "", chartPreset{Interval: "DAILY", Bars: 30})
 	if hourly == daily {
 		t.Fatalf("expected distinct cache keys for different chart presets")
 	}
@@ -440,5 +440,31 @@ func testBrowserItem(symbol, title string) browserItem {
 		details: map[string]string{
 			"symbol": symbol,
 		},
+	}
+}
+
+func TestChartKeysSeparateMarkets(t *testing.T) {
+	preset := chartPreset{Interval: "DAILY", Bars: 30}
+	if chartCacheKey("AMP", "CRYPTO", preset) == chartCacheKey("AMP", "STOCKS", preset) {
+		t.Fatal("chart cache mixed markets")
+	}
+}
+
+func TestChartRequestUsesRowMarket(t *testing.T) {
+	model, _ := newTestBrowserModel(nil, nil)
+	model.client = altfins.NewClient(altfins.ClientConfig{DryRun: true})
+	item := testBrowserItem("AMP", "Amp")
+	item.assetType = "CRYPTO"
+	updated, _ := model.Update(testPageMsg(model.generation, 0, 1, 1, item))
+	m := updated.(browserModel)
+	m.chartLoading = map[string]bool{}
+	load := m.loadChartForSelection()
+	if load == nil {
+		t.Fatal("missing chart request")
+	}
+	msg := load().(chartMsg)
+	preview, ok := altfins.IsDryRun(msg.state.Err)
+	if !ok || fmt.Sprint(preview.Preview.Query["assetType"]) != "[CRYPTO]" {
+		t.Fatal(msg.state.Err)
 	}
 }
